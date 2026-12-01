@@ -16,6 +16,7 @@ function inicioSemana(s,ini){var x=parse(s);x.setDate(x.getDate()-((((x.getDay()
 var MESES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
 function fmt(s){var d=parse(s);return d.getDate()+' '+MESES[d.getMonth()]}
 function redondo(x){return Math.round(x*2)/2}
+function abajo(x){return Math.floor(x*2+1e-9)/2}
 
 /* ---------- tipos de meta y esfuerzo ---------- */
 /* Cada tipo define qué disciplinas se entrenan. Las demás quedan bloqueadas mientras la meta esté activa. */
@@ -174,27 +175,45 @@ var FASES={
 var DESCARGA='Semana de descarga: baja 20 a 30% el volumen para que el cuerpo asimile.';
 var CARRERA='Semana de la meta: solo sesiones cortas y suaves. Duerme bien, come lo de siempre y disfruta.';
 
+/* Subida de la salida larga: nunca más de 10% sobre la última semana normal (mínimo medio km, el paso más
+   chico que se redondea) ni más del paso máximo. Las descargas no cuentan como semana de subida. */
+function subida(lr,paso){return Math.min(paso,Math.max(.5,lr*.1))}
+/* siguiente salida larga, en pasos de medio km hacia abajo: lo que ves nunca sube más de 10% */
+function siguiente(lr,paso,top){return Math.min(top,Math.max(lr+.5,abajo(lr+subida(lr,paso))))}
+function esDescarga(k,rest){return k<rest&&k%4===0}
+/* Semanas de subida (con descargas) para llegar de ini0 al pico sin pasar el 10%. */
+function semanasSubida(ini0,top,paso){
+  var lr=ini0,k=0; while(lr<top&&k<60){k++;if(k%4!==0)lr=siguiente(lr,paso,top)}
+  return k+1;   /* + una semana en el pico antes de afinar */
+}
 function plan(meta,exp,ini){
   var n=esfuerzo(meta), t=tipoDe(meta); if(!n)return null;
-  var nueva=n>nivelExp(exp), L=PLAN_LEN[n][nueva?0:1], A=AFINA[n], rest=L-A;
-  var base=Math.max(1,Math.round(rest*.4)), des=rest-base;
+  var nueva=n>nivelExp(exp), A=AFINA[n];
   var top=t==='montana'?Math.max(5,Math.min(35,redondo(+meta.km*.75))):LARGA_PICO[n];
   var ini0=+(exp||{}).larga>0?+exp.larga:LARGA_INI[nivelExp(exp)], paso=n>=4?2:1.5;
+  /* el plan dura lo que pide la meta o, si empiezas de más abajo, lo que tarda subir seguro hasta el pico */
+  var L=Math.max(PLAN_LEN[n][nueva?0:1],Math.min(52,semanasSubida(Math.min(ini0,top),top,paso)+A)), corto=0;
+  /* nunca empieza antes de que agregaras la meta: si no alcanza el tiempo, el plan se acorta y llega más bajo */
+  if(meta.desde){var disp=semanasEntre(inicioSemana(meta.desde,ini),inicioSemana(meta.fecha,ini))+1;if(disp<L){corto=L-disp;L=Math.max(A+1,disp)}}
+  var rest=L-A;
+  var base=Math.max(1,Math.round(rest*.4)), des=rest-base;
   var dTop=t==='montana'?Math.round(Math.min((+meta.desnivel||0)*.7,2500)/50)*50:0, bici=BICI_H[n];
   var inicio=iso(addDays(parse(inicioSemana(meta.fecha,ini)),-7*(L-1))), sem=[], lr=Math.min(ini0,top), max=0, bh=bici?bici[0]:0;
   for(var k=1;k<=L;k++){
-    var fase=k<=base?'base':k<=rest?'desarrollo':'afinacion', ultimaDes=k===rest;
-    var desc=fase!=='afinacion'&&!ultimaDes&&k%4===0, w={k:k,lunes:iso(addDays(parse(inicio),7*(k-1))),fase:fase,desc:desc,carrera:k===L};
+    var fase=k<=base?'base':k<=rest?'desarrollo':'afinacion';
+    var desc=esDescarga(k,rest), w={k:k,lunes:iso(addDays(parse(inicio),7*(k-1))),fase:fase,desc:desc,carrera:k===L};
     if(k<=rest){
-      lr=Math.max(lr,Math.min(top,ini0+(top-ini0)*k/rest,lr+paso)); max=Math.max(max,lr);
-      w.km=redondo(desc?lr*.75:lr);
+      /* sube poco a poco; si sobra tiempo reparte la subida hasta el final de la fase */
+      if(!desc)lr=Math.max(lr,Math.min(siguiente(lr,paso,top),abajo(ini0+(top-ini0)*k/rest)));
+      max=Math.max(max,lr);
+      w.km=abajo(desc?lr*.75:lr);   /* hacia abajo: lo que ves nunca sube más de lo permitido */
       if(bici){bh=Math.min(bici[1],bici[0]+(bici[1]-bici[0])*k/rest);w.bici=redondo(desc?bh*.75:bh)}
     } else if(!w.carrera){var f=.75-.2*(k-rest-1);w.km=redondo(max*f);if(bici)w.bici=redondo(bh*f)}
     else w.km=DIST[distDe(meta)]&&DIST[distDe(meta)].km||null;
     if(dTop&&!w.carrera&&w.km)w.desnivel=Math.round(dTop*Math.min(1,w.km/top)/50)*50;
     sem.push(w);
   }
-  return {meta:meta,tipo:t,n:n,L:L,nueva:nueva,inicio:inicio,sem:sem,ini:ini0,top:top,max:redondo(max),fases:{base:base,desarrollo:des,afinacion:A}};
+  return {meta:meta,tipo:t,n:n,L:L,nueva:nueva,inicio:inicio,sem:sem,ini:ini0,top:top,max:redondo(max),corto:corto,fases:{base:base,desarrollo:des,afinacion:A}};
 }
 /* Semana del plan que contiene la fecha: {k,...}, {pre:true,faltan} o null si ya pasó. */
 function semanaPlan(p,fecha,ini){

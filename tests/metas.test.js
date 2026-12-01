@@ -83,7 +83,7 @@ test('orden de esfuerzo: 5K < 10K < medio < maratón < 70.3 < Ironman', () => {
 });
 
 test('plan por fases: base, desarrollo y afinación hasta la fecha; luego recuperación', () => {
-  const p = M.plan(medio, { max: '10k' }, 0);
+  const p = M.plan(medio, { max: '10k', larga: 10 }, 0);
   assert.equal(p.L, 16);
   assert.deepEqual([...new Set(p.sem.map((s) => s.fase))], ['base', 'desarrollo', 'afinacion']);
   assert.equal(p.sem[p.L - 1].carrera, true);
@@ -130,4 +130,24 @@ test('marcar una meta como lograda guarda el resultado y aparece en resultados',
   assert.match(MR.textoMarca(disc, res[0].marca), /10K en 58:00.*carrera/);
   assert.equal(M.lograr([diezK], M.clave(diezK), { fecha: '2026-12-01' }, HOY).ok, false); // fecha futura
   assert.equal(M.desmarcar(r.metas, M.clave(diezK)).find((m) => m.nombre === '10K Navidad').lograda, undefined);
+});
+
+test('salida larga: nunca más de 10% por semana, tampoco después de una descarga', () => {
+  const mm = { nombre: 'Medio', tipo: 'calle', dist: '21k', fecha: '2027-06-01', prio: 'A' };
+  const p = M.plan(mm, { max: '0', larga: 3 }, 0);
+  assert.ok(p.sem[0].km <= 3.5, 'la primera salida larga parte de tu tope actual');
+  const normales = p.sem.filter((s) => s.fase !== 'afinacion' && !s.desc && !s.carrera);
+  normales.forEach((s, i) => { if (i) assert.ok(s.km <= Math.max(normales[i - 1].km * 1.1, normales[i - 1].km + 0.5) + 1e-9, s.k + ': ' + normales[i - 1].km + ' -> ' + s.km); });
+  // desde 3 km un medio maratón seguro pide más de 16 semanas: el plan se alarga y llega al pico
+  assert.ok(p.L > 16);
+  assert.equal(p.max, 18);
+});
+
+test('el plan no empieza antes de agregar la meta: si no alcanza el tiempo, avisa y llega más bajo', () => {
+  const mm = { nombre: 'Medio', tipo: 'calle', dist: '21k', fecha: '2027-06-01', prio: 'A', desde: '2026-12-01' };
+  const p = M.plan(mm, { max: '0', larga: 3 }, 0);
+  assert.ok(p.inicio >= M.inicioSemana('2026-12-01', 0));
+  assert.ok(p.corto > 0);
+  assert.ok(p.max < 18);
+  assert.equal(p.sem[p.L - 1].carrera, true);
 });

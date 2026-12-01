@@ -14,7 +14,7 @@ var MESES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','di
 var fmt=function(s){var d=parse(s);return d.getDate()+' '+MESES[d.getMonth()]};
 
 var S={perfil:{},semanas:{},pesos:{},molestias:{},archivo:{}};
-var db=null, sample=null, tab='hoy', busy=false, msg='', chat=[], draftMood=null, razon=false, lastTriage=null, drafts={}, descargas=null, acct=null, gymSearch=null, nuevaMeta={tipo:'calle',dist:'21k'}, revisar=null, msgMeta='', bloqueo='', quitarMeta=null, marcaUi=null, discAbierta=null, ed=null, borrarPeso=null, semAbiertas={}, ED_TIT={};
+var db=null, sample=null, tab='hoy', busy=false, msg='', reintento=null, chat=[], draftMood=null, razon=false, lastTriage=null, drafts={}, descargas=null, acct=null, gymSearch=null, nuevaMeta={tipo:'calle',dist:null}, revisar=null, msgMeta='', bloqueo='', quitarMeta=null, marcaUi=null, discAbierta=null, ed=null, borrarPeso=null, semAbiertas={}, ED_TIT={};
 var ICON={
   hoy:'<path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
   check:'<path d="M5 12l4 4 10-10"/><rect x="3" y="3" width="18" height="18" rx="4"/>',
@@ -102,7 +102,9 @@ var REGLAS=[
  'La META PRINCIPAL manda el plan: cada semana la acerca a ella según su fase (base, desarrollo, afinación y recuperación). Las metas secundarias son de menor esfuerzo y van dentro del plan: solo baja la carga 2 o 3 días antes, sin afinación completa. Las metas en pausa no se entrenan todavía.',
  'Usa solo las DISCIPLINAS PERMITIDAS por la meta principal; nunca programes otras. En metas de montaña, las salidas van en subida o en terreno y la fuerza se enfoca en piernas.',
  'Sigue la fase del PLAN de la semana que generas: su enfoque y sus objetivos. En semana de descarga baja el volumen aunque el usuario se sienta bien. Si hubo una carrera en los últimos 10 días, empieza con días de recuperación.',
- 'Si hay RIESGOS en rojo, dilo en el resumen y prioriza la salud: no subas el volumen más rápido de lo seguro para llegar a esa carrera.'
+ 'Si hay RIESGOS en rojo, dilo en el resumen y prioriza la salud: no subas el volumen más rápido de lo seguro para llegar a esa carrera.',
+ 'Si SALUD Y LESIONES dice que le duele ahora o que está volviendo de una lesión: el nivel recomendado de gym es Básica y escríbelo así; en el calentamiento usa movilidad, no cuerda ni saltos; evita impacto y lo que diga "evitar"; el nivel Alta solo con la advertencia de no usarlo hasta estar sin dolor.',
+ 'La salida larga nunca sube más de 10% respecto a la última semana normal, tampoco después de una descarga.'
 ].join('\n');
 
 function contexto(inicio){
@@ -124,7 +126,8 @@ function contexto(inicio){
    +textoFase(iso(hoy))+'\n'
    +'SEMANA ACTUAL: '+JSON.stringify(sem&&sem.dias||[])+'\n'
    +'PESOS RECIENTES: '+JSON.stringify(pesos.map(function(x){return {f:x.fecha,kg:x.kg,animo:x.animo}}))+'\n'
-   +'MOLESTIAS RECIENTES: '+JSON.stringify(mol.map(function(m){return {f:m.fecha,zona:m.zona,intensidad:m.intensidad,nivel:m.nivel}}));
+   +'MOLESTIAS RECIENTES: '+JSON.stringify(mol.map(function(m){return {f:m.fecha,zona:m.zona,intensidad:m.intensidad,nivel:m.nivel}}))+'\n'
+   +'SALUD Y LESIONES: '+(function(sa){if(!sa)return 'sin lesiones registradas';var e=(LESION.filter(function(x){return x[0]===sa.estado})[0]||['',''])[1];return [sa.que,sa.zona,e,sa.evitar?'evitar: '+sa.evitar:''].filter(Boolean).join(' · ')})(p.salud);
 }
 
 function idsEjercicios(d){
@@ -146,8 +149,23 @@ function planSel(inicio){var q=cfgSemana(inicio).plan||{};var disc=(q.disc||[]).
 function textoPlan(inicio){var pl=planSel(inicio),perm=permitidas(),s=(perm?'DISCIPLINAS PERMITIDAS POR LA META PRINCIPAL: '+perm.join(', ')+'. No uses ninguna otra.\n':'')+'DISCIPLINAS ELEGIDAS PARA ESTA SEMANA: '+pl.disc.map(function(k){return k.indexOf('x:')===0?k.slice(2)+' (disciplina propia, tipo "otra"; pon su nombre al inicio del título)':k}).join(', ')+'.';
   if(pl.modo==='manual'){var o={};pl.disc.forEach(function(k){o[k]=pl.dias[k]||[]});s+=' Armando eligió los días de cada disciplina: '+JSON.stringify(o)+'. Respétalos y distribuye tú las que queden sin días.'}
   else s+=' Distribuye los días tú.';return s}
-function errorCoach(e,que){var c=e&&e.code;if(c==='not_granted')return 'Tu sesión no tiene permiso para usar el coach. Cierra sesión y vuelve a entrar.';if(c==='rate_limited')return 'Llegaste al límite de consultas de hoy. Mañana se reinicia.';if(c==='offline')return 'No hay conexión con el coach. Revisa tu internet.';if(c==='timeout')return 'El coach tardó demasiado. Inténtalo otra vez.';if(c==='bad_json')return 'La respuesta del coach llegó incompleta. Inténtalo otra vez.';return que}
+function errorCoach(e,que){var c=e&&e.code;
+  if(c==='no_autorizado')return 'Esta cuenta no está autorizada para usar el coach. Quien administra la app debe agregar su ID de usuario en OWNER_USER_ID (Supabase → Edge Functions → Secrets).';
+  if(c==='mfa')return 'El coach pide tu código de seguridad. Cierra sesión y entra otra vez con tu app de autenticación.';
+  if(c==='origen')return 'El coach solo responde desde la dirección oficial de la app. Ábrela desde su enlace principal.';
+  if(c==='not_granted')return 'Tu sesión venció. Cierra sesión y vuelve a entrar.';if(c==='rate_limited')return 'Llegaste al límite de consultas de hoy. Mañana se reinicia.';if(c==='offline')return 'No hay conexión con el coach. Revisa tu internet.';if(c==='timeout')return 'El coach tardó demasiado. Inténtalo otra vez.';if(c==='bad_json')return 'La respuesta del coach llegó incompleta. Inténtalo otra vez.';return que}
+/* Aviso de error: se puede cerrar y, si aplica, reintentar. */
+function avisoMsg(){
+  if(!msg)return null;
+  var err=!!reintento||/^(No pude|Esta cuenta|El coach|Tu sesión|Llegaste|No hay conexión|La respuesta)/.test(msg);
+  if(!err)return h('div',{class:'note',role:'status',text:msg});
+  var r=reintento;
+  return h('div',{class:'note aviso-err',role:'alert'},h('div',{text:msg}),h('div',{class:'row',style:'margin-top:10px'},
+    r?h('button',{class:'p',disabled:busy,onclick:function(){msg='';reintento=null;r()}},'Reintentar'):null,
+    h('button',{onclick:function(){msg='';reintento=null;render()}},'Cerrar')));
+}
 function planificar(semanaIso,reajuste){
+  reintento=null;
   if(!sample){msg='El coach no está disponible en esta vista.';render();return}
   busy=true;msg='Pensando tu semana. Puede tardar un minuto.';render();
   var inicio=parse(semanaIso), fechas=DIAS.map(function(_,i){var f=addDays(inicio,i);return dayName(f)+' '+iso(f)}).join(', ');
@@ -179,15 +197,17 @@ function planificar(semanaIso,reajuste){
     var doc=Object.assign({},S.semanas[semanaIso],{inicio:semanaIso,dias:dias,resumen:r.resumen||'',generada:Date.now(),config:SW.limpiar(cfgSemana(semanaIso))});
     if(rec&&rec.k)doc.recup=rec.motivo;else delete doc.recup;
     return guardar('semanas',semanaIso,doc);
-  }).catch(function(e){busy=false;msg=errorCoach(e,'No pude generar la semana. Inténtalo otra vez.');render()});
+  }).catch(function(e){busy=false;msg=errorCoach(e,'No pude generar la semana. Inténtalo otra vez.');reintento=function(){planificar(semanaIso,reajuste)};render()});
 }
 
-function enviarChat(texto){
+function enviarChat(texto,reenvio){
   if(!sample||!texto.trim())return;
-  chat.push({role:'user',content:texto});busy=true;render();
-  var rec=chat.slice(-9);var turnos=rec.map(function(t,i){return i===0?{role:'user',content:contexto()+'\n\nPREGUNTA: '+t.content}:t});
+  reintento=null;
+  if(!reenvio){if(chat.length&&chat[chat.length-1].fallo)chat.pop();chat.push({role:'user',content:texto})}
+  chat[chat.length-1].fallo=false;busy=true;render();
+  var rec=chat.slice(-9).map(function(t){return {role:t.role,content:t.content}});var turnos=rec.map(function(t,i){return i===0?{role:'user',content:contexto()+'\n\nPREGUNTA: '+t.content}:t});
   sample(turnos,{modelTier:'default',cache:false}).then(function(r){chat.push({role:'assistant',content:r.text});busy=false;render()})
-   .catch(function(e){chat.pop();busy=false;msg=errorCoach(e,'No pude responder. Inténtalo otra vez.');render()});
+   .catch(function(e){chat[chat.length-1].fallo=true;busy=false;msg=errorCoach(e,'No pude responder. Inténtalo otra vez.');reintento=function(){enviarChat(texto,true)};render()});
 }
 
 /* ---------- vistas ---------- */
@@ -236,7 +256,7 @@ function vistaHoy(){
       h('div',{class:'row',style:'margin-top:10px'},h('button',{class:'p',onclick:function(){tab='prog';edAbrir('logro:'+k,{fecha:m.fecha,tiempo:'',sent:0},'el resultado de '+m.nombre);window.scrollTo(0,0)}},'Sí, registrar resultado'),
         h('button',{onclick:function(){guardarPerfil({metas:(perfil().metas||[]).map(function(x){return MT.clave(x)===k?Object.assign({},x,{noHecha:true}):x})});render()}},'No la hice'))))});
   out.push(vistaSemana(sem));
-  if(msg)out.push(h('div',{class:'note',text:msg}));
+  var av=avisoMsg();if(av)out.push(av);
   return out;
 }
 var TIPOS={correr:'Correr',gym:'Gym',natacion:'Natación',bici:'Bici',otra:'Otra',descanso:'Descanso'};
@@ -297,7 +317,9 @@ function vistaSemana(sem){
     sem.dias.forEach(function(d){
       var det=h('details',null,h('summary',{class:'t-'+d.tipo+(d.fecha===hoyIso?' es-hoy':'')+(d.tipo==='descanso'?' es-desc':'')},h('span',{class:'d',text:d.dia}),h('span',{class:'t'},h('div',{style:'font-weight:600',text:d.titulo}),h('div',{class:'small mut',text:fmt(d.fecha)+(d.tipo!=='descanso'?' · '+nombreTipo(d.tipo):'')+(d.min?' · '+d.min+' min':'')+(d.fecha===p.descanso||d.dia===p.descanso?' · sobreesfuerzo':'')})),marcador(d,hoyIso)));
       det.appendChild(h('p',{class:'small',text:d.detalle}));
-      if(d.niveles){det.appendChild(h('div',{class:'niv'},[['basica','Básica'],['media','Media'],['alta','Alta']].map(function(n){return d.niveles[n[0]]?h('div',null,h('b',{text:n[1]+': '}),d.niveles[n[0]]):null})))}
+      if(d.niveles){var ns=nivelSugerido(d.fecha);
+        if(ns)det.appendChild(h('p',{class:'small niv-rec',text:'Te toca Básica porque '+ns.porque+'. Media y Alta, solo cuando lleves 2 semanas sin dolor.'}));
+        det.appendChild(h('div',{class:'niv'},[['basica','Básica'],['media','Media'],['alta','Alta']].map(function(n){return d.niveles[n[0]]?h('div',{class:ns&&n[0]==='basica'?'rec':ns?'no-rec':''},h('b',{text:n[1]+(ns&&n[0]==='basica'?' (recomendada)':'')+': '}),d.niveles[n[0]]):null})))}
       var eb=bloqueEjercicios(d);if(eb)det.appendChild(eb);
       c.appendChild(det);
     });
@@ -305,7 +327,7 @@ function vistaSemana(sem){
   c.appendChild(selectorSemana());
   c.appendChild(h('div',{class:'row'},
     h('button',{class:'p',disabled:busy||!sample,onclick:function(){planificar(lunes,false)}},sem?'Regenerar esta semana':'Generar esta semana'),
-    h('button',{disabled:busy||!sample,onclick:function(){planificar(sig,false)}},'Generar la próxima')));
+    h('button',{class:'link',disabled:busy||!sample,onclick:function(){planificar(sig,false)}},'Generar la semana que sigue ('+fmt(sig)+')')));
   if(!sample)c.appendChild(h('p',{class:'small mut',text:'El coach necesita abrir la página dentro de Claude.'}));
   return c;
 }
@@ -329,26 +351,38 @@ function vistaCheck(){
       msg='';draftMood=null;guardar('pesos',fSel,{fecha:fSel,kg:vOk?v:((reg&&reg.kg)||null),animo:animo,nota:nota.value.trim().slice(0,200)})}},'Guardar check-in'),
     reg?h('div',{class:'small mut',text:'Guardado'+(reg.kg?': '+reg.kg+' kg':'')}):null)];
   out.push(vistaMolestia());
-  if(msg)out.push(h('div',{class:'note',text:msg}));
+  var av=avisoMsg();if(av)out.push(av);
   return out;
+}
+var LESION=[['actual','Me duele ahora'],['regreso','Estoy volviendo'],['sano','Ya sanó']];
+/* Nivel de gym recomendado: Básica si hay lesión activa o en regreso, molestia reciente o semana de recuperación. */
+function nivelSugerido(fecha){
+  var sa=perfil().salud, lim=iso(addDays(new Date(),-14)), r=[];
+  if(sa&&(sa.estado==='actual'||sa.estado==='regreso'))r.push('vuelves de '+(sa.que||'una lesión'+(sa.zona?' en '+sa.zona.toLowerCase():'')));
+  var mol=Object.keys(S.molestias).map(function(k){return S.molestias[k]}).filter(function(m){return m.fecha>=lim&&m.nivel!=='observa'});
+  if(mol.length)r.push('tuviste una molestia en '+mol[mol.length-1].zona.toLowerCase()+' hace poco');
+  var rc=fecha&&recSemana(semIni(new Date(fecha+'T12:00')));if(rc&&rc.k)r.push('es semana de recuperación');
+  return r.length?{nivel:'basica',porque:r.join(' y ')}:null;
 }
 var ZONAS={'Pie':'podólogo o médico deportivo (eres supinador)','Tobillo':'médico deportivo o fisioterapeuta','Espinilla':'podólogo o médico deportivo (revisa tu pisada)','Pantorrilla':'médico deportivo o fisioterapeuta','Rodilla':'ortopedista deportivo o fisioterapeuta','Muslo':'fisioterapeuta deportivo','Cadera':'ortopedista deportivo o fisioterapeuta','Espalda baja':'fisioterapeuta o médico','Otra':'médico deportivo'};
 function vistaMolestia(){
-  var zona=h('select',{id:'zona'},Object.keys(ZONAS).map(function(z){return h('option',{value:z,text:z})}));
-  var inten=h('input',{type:'range',id:'int',min:'1',max:'10',value:'4'});
-  var val=h('span',{class:'pill',text:'4'});inten.addEventListener('input',function(){val.textContent=inten.value});
+  /* sin valores por defecto: nada de "Pie, 4" si no te duele nada */
+  var zona=h('select',{id:'zona'},[h('option',{value:'',text:'Elige dónde'})].concat(Object.keys(ZONAS).map(function(z){return h('option',{value:z,text:z})})));
+  var inten=h('input',{type:'range',id:'int',min:'1',max:'10',value:'1','data-ed':'1'}), tocado=false, aviso=h('p',{class:'small',role:'status',style:'color:var(--warn)'});
+  var val=h('span',{class:'pill',text:'Muévelo'});inten.addEventListener('input',function(){tocado=true;val.textContent=inten.value});
   var cks=[['hin','Hay hinchazón'],['apo','No puedo apoyar o caminar bien'],['noc','Duele en reposo o de noche']].map(function(x){var i=h('input',{type:'checkbox',id:x[0],style:'width:22px;height:22px'});return {id:x[0],i:i,l:h('label',{for:x[0],style:'flex-direction:row;align-items:center;gap:10px;min-height:44px;font-size:14px;color:var(--fg)'},i,x[1])}});
   var c=h('div',{class:'card'},h('h2',{text:'Molestia o dolor'}),h('label',{for:'zona'},'Dónde',zona),h('label',{for:'int'},h('span',{class:'row sp'},'Intensidad (1 a 10)',val),inten),cks.map(function(x){return x.l}),
     h('button',{onclick:function(){
       var z=zona.value,n=parseInt(inten.value,10),hin=cks[0].i.checked,apo=cks[1].i.checked,noc=cks[2].i.checked,nivel,txt;
+      if(!z||!tocado){aviso.textContent=!z?'Elige dónde te duele.':'Mueve la barra para decir qué tanto duele.';return}
       if(apo||n>=8||(hin&&n>=5)){nivel='urgente';txt='No entrenes. Acude hoy a urgencias o con un médico.'}
       else if(n>=5||noc||hin){nivel='pronto';txt='Pide cita pronto con '+ZONAS[z]+'. Baja la carga y evita impacto hasta que te revisen.'}
       else{nivel='observa';txt='Obsérvalo 48 horas. Baja el impacto y la intensidad. Si empeora o no cede, ve con '+ZONAS[z]+'.'}
       lastTriage={nivel:nivel,txt:txt};
       var id=String(Date.now());guardar('molestias',id,{fecha:iso(new Date()),zona:z,intensidad:n,nivel:nivel,hinchazon:hin,noApoya:apo,noche:noc});
-    }},'Evaluar'));
+    }},'Evaluar'),aviso);
   if(lastTriage)c.appendChild(h('div',{class:lastTriage.nivel==='urgente'?'alert':(lastTriage.nivel==='pronto'?'note':'ok-box')},h('b',{text:lastTriage.nivel==='urgente'?'Urgente. ':(lastTriage.nivel==='pronto'?'Consulta pronto. ':'Observa. ')}),lastTriage.txt));
-  c.appendChild(h('p',{class:'small mut',text:'Es orientación, no un diagnóstico. El coach toma en cuenta tus molestias de los últimos 14 días.'}));
+  c.appendChild(h('p',{class:'small mut',text:'Solo llénalo si algo te duele. Es orientación, no un diagnóstico, y no sustituye a un médico o fisioterapeuta. Si hay hinchazón, dolor en reposo o no puedes apoyar, no entrenes y busca atención. El coach toma en cuenta tus molestias de los últimos 14 días.'}));
   return c;
 }
 
@@ -356,13 +390,13 @@ function vistaCoach(){
   var inp=h('input',{type:'text',id:'q',placeholder:'Pregúntale a tu entrenador'});
   var enviar=function(){var t=inp.value;inp.value='';drafts.q='';enviarChat(t)};
   inp.addEventListener('keydown',function(e){if(e.key==='Enter')enviar()});
-  var log=h('div',{class:'chat'},chat.map(function(m){return h('div',{class:'msg '+(m.role==='user'?'u':'a'),text:m.content})}),busy?h('div',{class:'msg a mut',text:'Pensando...'}):null);
+  var log=h('div',{class:'chat'},chat.map(function(m){return h('div',{class:'msg '+(m.role==='user'?'u':'a')+(m.fallo?' fallo':''),text:m.content+(m.fallo?'\n(No se envió. Usa Reintentar abajo.)':'')})}),busy?h('div',{class:'msg a mut',text:'Pensando...'}):null);
   var c=h('div',{class:'card hi'},h('h2',{text:'Coach'}),
-    chat.length?log:h('p',{class:'mut small',text:'Conoce tu perfil, tus metas, tu semana, tus pesos y tus molestias recientes.'}),
-    h('div',{class:'row'},['¿Cómo voy para el 10K?','Hoy me siento cansado, ¿qué hago?','¿Cuándo cambio los tenis?'].map(function(q){return h('button',{class:'chip',disabled:busy||!sample,onclick:function(){enviarChat(q)}},q)})),
+    chat.length?log:h('p',{class:'mut small',text:'Es una IA (Claude). Conoce tu perfil, tus metas, tu semana, tus pesos, tus lesiones y tus molestias recientes. No sustituye a un médico.'}),
+    h('div',{class:'row'},[metaPrincipal()?'¿Cómo voy para mi '+metaPrincipal().nombre+'?':'¿Qué me toca hoy?','Hoy me siento cansado, ¿qué hago?','¿Cuándo cambio los tenis?'].map(function(q){return h('button',{class:'chip',disabled:busy||!sample,onclick:function(){enviarChat(q)}},q)})),
     h('div',{class:'row',style:'flex-wrap:nowrap'},h('div',{style:'flex:1;min-width:0'},inp),h('button',{class:'p',disabled:busy||!sample,onclick:enviar},'Enviar')));
   if(!sample)c.appendChild(h('p',{class:'small mut',text:'El coach necesita abrir la página dentro de Claude.'}));
-  var out=[c];if(msg)out.push(h('div',{class:'note',text:msg}));return out;
+  var out=[c];var av=avisoMsg();if(av)out.push(av);return out;
 }
 
 function vistaProg(){
@@ -526,7 +560,7 @@ function tarjetaSemanaCfg(inicio,actual){
   det.addEventListener('toggle',function(){semAbiertas[inicio]=det.open});
   function set(patch){edSet(id,patch)}
   var b=h('div',{class:'sem-body'});
-  b.appendChild(h('div',{class:'card-h'},h('span',{class:'small mut',text:e?'Toca para cambiar y luego Guardar.':'Solo lectura.'}),btnEditar(id,tit,c0)));
+  b.appendChild(h('div',{class:'card-h'},h('span',{class:'small mut',text:e?'Toca para cambiar y luego Guardar.':'Toca Editar para cambiar esta semana.'}),btnEditar(id,tit,c0)));
   var pr=edPregunta(id);if(pr)b.appendChild(pr);
   b.appendChild(h('p',{class:'small mut',text:'Libre es un día sin trabajo o escuela, no sin ejercicio. Ese día puedo ponerte la salida larga o la sesión más fuerte.'}));
   b.appendChild(diasEd(id,'Libre de trabajo o escuela','libre',v.libres,function(d){set({libres:toggle(v.libres,d),no:v.no.filter(function(x){return x!==d})})}));
@@ -568,8 +602,22 @@ function vistaPerfil(){
   out.push(tarjetaEd('basicos','Datos básicos',{carga:p.carga,inicioSemana:p.inicioSemana},function(v){return [
     h('label',{for:'carga'},'Carga de tu trabajo en general',selectEd('basicos','carga','carga',['Ligero','Normal','Pesado'],v.carga)),
     h('label',{for:'inicio'},'Mi semana empieza el',selectEd('basicos','inicioSemana','inicio',DIAS,v.inicioSemana)),
-    h('p',{class:'small mut',text:'Las rutinas se arman de ese día a 7 días después.'})]},
+    h('p',{class:'small mut',text:'Cada semana dura 7 días a partir de ese día.'})]},
     function(b){guardarPerfil({carga:b.carga,inicioSemana:b.inicioSemana})}));
+
+  var sa=p.salud||{};
+  out.push(tarjetaEd('salud','Salud y lesiones',{zona:sa.zona||'',que:sa.que||'',estado:sa.estado||'',evitar:sa.evitar||''},function(v,e){
+    var hay=v.zona||v.que;
+    if(!e&&!hay)return [h('p',{class:'small mut',text:'Sin lesiones registradas. Si tienes o tuviste una (por ejemplo una tendinitis), regístrala: el coach la toma en cuenta en cada semana y te recomienda el nivel de gym.'})];
+    return [
+      h('label',{for:'sa-z'},'Dónde',(function(){var x=h('select',{id:'sa-z',disabled:!e},[h('option',{value:'',text:'Elige'})].concat(Object.keys(ZONAS).map(function(z){return h('option',{value:z,text:z,selected:v.zona===z})})));x.addEventListener('change',function(){edSet('salud',{zona:x.value},true)});return x})()),
+      h('label',{for:'sa-q'},'Qué fue o qué tienes',campoEd('salud','que','sa-q',{type:'text',maxlength:'120',placeholder:'Ej. tendinitis por subir de 3 a 10 km'},v.que)),
+      grupoEd('Cómo está',chipsEd('salud',LESION,v.estado,function(x){edSet('salud',{estado:x})},'sm')),
+      h('label',{for:'sa-e'},'Qué evitar (opcional)',campoEd('salud','evitar','sa-e',{maxlength:'300',placeholder:'Ej. saltos y cuerda, subir km de golpe'},v.evitar,'textarea')),
+      h('p',{class:'small mut',text:'No sustituye a un médico o fisioterapeuta. Si el dolor sube, hay hinchazón o no puedes apoyar, no entrenes y busca atención.'})]},
+    function(b){var o={zona:b.zona||'',que:String(b.que||'').trim().slice(0,120),estado:b.estado||'',evitar:String(b.evitar||'').trim().slice(0,300)};
+      if((o.zona||o.que)&&!o.estado)return {ok:false,razon:'Elige cómo está: así sé qué tan cuidadoso ser.'};
+      guardarPerfil({salud:o.zona||o.que?o:null})}));
 
   var gy=p.gym||{}, g0={nombre:gy.nombre||'',lugar:gy.lugar||'',cadena:gy.cadena||'',fuente:gy.fuente||'',aparatos:gy.aparatos||[],brazo:gy.brazo||[],pierna:gy.pierna||[],equipo:gy.equipo||''};
   out.push(tarjetaEd('gym','Mi gimnasio',g0,function(v,e){
@@ -589,7 +637,7 @@ function vistaPerfil(){
         gca.addEventListener('keydown',function(ev){if(ev.key==='Enter'){ev.preventDefault();agregar()}});
         out2.push(h('label',{for:'ga'},'Agregar aparato',gca),h('button',{onclick:agregar},'Agregar aparato'),
           h('button',{class:'link',onclick:function(){edSet('gym',{fuente:'basico',cadena:'',aparatos:APARATOS_BASICO.slice()})}},'Usar aparatos básicos'),
-          h('button',{class:'link',onclick:function(){edSet('gym',{fuente:'manual',aparatos:[]})}},'Empezar con mi propia lista (último recurso)'))}
+          h('button',{class:'link',onclick:function(){edSet('gym',{fuente:'manual',aparatos:[]})}},'Empezar con una lista vacía'))}
     }
     out2.push(diasEd('gym','Días de brazo','',v.brazo,function(d){edSet('gym',{brazo:toggle(v.brazo,d)})}));
     out2.push(diasEd('gym','Días de pierna','',v.pierna,function(d){edSet('gym',{pierna:toggle(v.pierna,d)})}));
@@ -648,7 +696,7 @@ function tarjetaMetas(p){
   var nom=h('input',{type:'text',id:'mn',maxlength:'60',placeholder:tipo==='montana'?'Ej. Trail Chipinque':tipo==='triatlon'?'Ej. Ironman 70.3 Monterrey':'Ej. Medio Maratón Monterrey'}),fec=h('input',{type:'date',id:'mf',min:hoy});
   c.appendChild(h('h3',{text:'Nueva meta'}));
   c.appendChild(h('p',{class:'small mut',text:mp?'Será secundaria dentro del plan de '+mp.nombre+'. Con ella activa solo puedes agregar metas de esfuerzo igual o menor ('+MT.descripcion(mp)+' o menos).':'Será tu meta principal: tu semana se arma pensando en ella.'}));
-  c.appendChild(h('div',null,h('div',{class:'small mut',style:'margin-bottom:6px',text:'Tipo'}),h('div',{class:'row'},Object.keys(MT.TIPOS).map(function(k){return h('button',{class:'chip','aria-pressed':String(tipo===k),onclick:function(){nuevaMeta={tipo:k,dist:k==='calle'?'21k':k==='triatlon'?'703':null};bloqueo='';msgMeta='';render()}},MT.TIPOS[k].t)}))));
+  c.appendChild(h('div',null,h('div',{class:'small mut',style:'margin-bottom:6px',text:'Tipo'}),h('div',{class:'row'},Object.keys(MT.TIPOS).map(function(k){return h('button',{class:'chip','aria-pressed':String(tipo===k),onclick:function(){nuevaMeta={tipo:k,dist:null};bloqueo='';msgMeta='';render()}},MT.TIPOS[k].t)}))));
   var mk,md;
   if(tipo==='montana'){
     mk=h('input',{type:'number',id:'mk',min:'1',max:'300',step:'0.5',inputmode:'decimal',placeholder:'Ej. 21'});
@@ -672,7 +720,8 @@ function tarjetaMetas(p){
   } else c.appendChild(h('button',{class:'p',onclick:function(){
     var m={nombre:nom.value.trim(),fecha:fec.value,tipo:tipo};
     if(tipo==='montana'){m.km=Math.round(parseFloat(mk.value)*2)/2;m.desnivel=Math.round(parseFloat(md.value)||0);if(!m.nombre)m.nombre='Montaña '+(m.km||'')+' km'}
-    else{m.dist=nuevaMeta.dist;if(!m.nombre)m.nombre=MT.DIST[m.dist].t}
+    else{if(!nuevaMeta.dist||!MT.DIST[nuevaMeta.dist]){msgMeta='Elige la distancia.';bloqueo='';render();return}m.dist=nuevaMeta.dist;if(!m.nombre)m.nombre=MT.DIST[m.dist].t}
+    m.desde=hoy;   /* el plan no empieza antes de este día */
     var v=MT.validar(m,metas,hoy);
     if(!v.ok){if(v.codigo==='mayor'){bloqueo=v.razon;msgMeta=''}else{msgMeta=v.razon;bloqueo=''}render();return}
     bloqueo='';msgMeta='';m.prio=v.rol==='principal'?'A':'B';
@@ -781,7 +830,9 @@ function tarjetaPlan(){
   if(!s.pre)tl.appendChild(h('div',{class:'fs-hoy',style:'left:'+((s.k-.5)/pl.L*100)+'%'}));
   c.appendChild(tl);
   c.appendChild(h('div',{class:'leyenda small mut'},orden.map(function(x){return h('span',{class:'f-'+x},h('i'),FASES[x].t+' · '+pl.fases[x])}),h('span',{class:'f-recuperacion'},h('i'),'Recuperación después')));
-  if(pl.max<pl.top-.5)c.appendChild(h('div',{class:'note',text:'Con el tiempo que hay, tu salida larga llegará a '+pl.max+' km (lo ideal serían '+pl.top+'). Subirla más rápido aumenta el riesgo de lesión.'}));
+  if(pl.max<pl.top-.5)c.appendChild(h('div',{class:'note',text:'Con el tiempo que hay, tu salida larga llegará a '+pl.max+' km (lo ideal serían '+pl.top+'). No la subo más de 10% por semana porque subir rápido es lo que más lesiona'+(pl.corto?'. Para llegar completo, el plan necesitaba '+pl.corto+(pl.corto===1?' semana más':' semanas más')+': considera una fecha más lejana o una distancia menor.':'.')}));
+  var dLarga=perfilSemana(semIni()).descanso, minL=dLarga&&(perfilSemana(semIni()).minutos||{})[dLarga], kmL=s.pre?s.km:(s.carrera?0:s.km);
+  if(minL&&kmL&&kmL*7.5>minL+5)c.appendChild(h('div',{class:'note',text:'Tu salida larga de esta semana ('+kmL+' km) toma unos '+Math.round(kmL*7.5/5)*5+' min a ritmo suave, y tu '+dLarga+' tiene '+minL+'. Sube los minutos de ese día en Perfil → Mi semana (Personalizar por día).'}));
   var lunesHoy=iso(monday(new Date()));
   var lista=h('div',{class:'plan-lista'},pl.sem.map(function(w){var esta=!s.pre&&w.k===s.k;
     return h('div',{class:'pl-row'+(esta?' hoy':'')+(w.lunes<lunesHoy?' pasada':'')},h('span',{class:'pl-k',text:'S'+w.k}),h('span',{class:'pl-f'},h('span',{text:FASES[w.fase].t+(w.desc?' · descarga':'')+(w.carrera?' · meta':'')}),h('span',{class:'small mut',text:fmt(w.lunes)})),h('span',{class:'pl-km',text:w.carrera?'Meta':objetivos(w)}))}));
@@ -926,7 +977,7 @@ function render(){
   view.replaceChildren.apply(view,nodes);
   view.querySelectorAll('input[id],textarea[id]').forEach(function(e){if(e.type!=='checkbox'&&e.type!=='range'&&!e.dataset.ed&&drafts[e.id]!==undefined&&drafts[e.id]!==e.value)e.value=drafts[e.id]});
   var nav=document.getElementById('nav');nav.replaceChildren.apply(nav,TABS.map(function(t){
-    var b=h('button',{'aria-label':t[1],onclick:function(){tab=t[0];msg='';drafts={};render();window.scrollTo(0,0)}});b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+ICON[t[0]]+'</svg><span>'+t[1]+'</span>';
+    var b=h('button',{'aria-label':t[1],onclick:function(){tab=t[0];msg='';reintento=null;drafts={};render();window.scrollTo(0,0)}});b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+ICON[t[0]]+'</svg><span>'+t[1]+'</span>';
     if(tab===t[0])b.setAttribute('aria-current','page');return b}));
   if(keep){var el=document.getElementById(keep.id);if(el){el.focus();try{el.setSelectionRange(keep.s,keep.e)}catch(e){}}}
   window.scrollTo(0,y);
@@ -937,13 +988,19 @@ function estadoDb(t){var e=document.getElementById('estadoDb');e.dataset.s=t==='
 function subs(){
   var vivo=false;
   function ok(){if(!vivo){vivo=true;estadoDb('Guardado en línea')}}
-  db.doc('perfil/yo').onSnapshot(function(s){S.perfil=s.exists?s.data():{};ok();render()},function(){estadoDb('Sin conexión')});
+  db.doc('perfil/yo').onSnapshot(function(s){S.perfil=s.exists?s.data():{};ok();migrarMetas();render()},function(){estadoDb('Sin conexión')});
   db.doc('perfil/archivo').onSnapshot(function(s){S.archivo=s.exists?s.data():{};render()},function(){});
   ['semanas','pesos','molestias'].forEach(function(c){db.collection(c).onSnapshot(function(q){var o={};q.docs.forEach(function(d){o[d.id]=d.data()});S[c]=o;ok();render()},function(){estadoDb('Sin conexión')})});
 }
 
 
-function reset(){S={perfil:{},semanas:{},pesos:{},molestias:{},archivo:{}};marcaUi=Object.assign({},MARCA0);discAbierta=null;chat=[];drafts={};msg='';tab='hoy';busy=false;razon=false;lastTriage=null;draftMood=null;revisar=null;msgMeta='';bloqueo='';quitarMeta=null;nuevaMeta={tipo:'calle',dist:'21k'};ed=ED.vacio();borrarPeso=null;semAbiertas={}}
+/* Metas creadas antes de guardar "desde": su plan empieza esta semana, no en el pasado. */
+function migrarMetas(){
+  var ms=perfil().metas||[], hoy=hoyS();
+  if(!ms.some(function(m){return !m.desde&&MT.activa(m,hoy)}))return;
+  guardarPerfil({metas:ms.map(function(m){return !m.desde&&MT.activa(m,hoy)?Object.assign({},m,{desde:hoy}):m})});
+}
+function reset(){S={perfil:{},semanas:{},pesos:{},molestias:{},archivo:{}};marcaUi=Object.assign({},MARCA0);discAbierta=null;chat=[];drafts={};msg='';reintento=null;tab='hoy';busy=false;razon=false;lastTriage=null;draftMood=null;revisar=null;msgMeta='';bloqueo='';quitarMeta=null;nuevaMeta={tipo:'calle',dist:null};ed=ED.vacio();borrarPeso=null;semAbiertas={}}
 window.EntrenadorApp={
   start:function(b){reset();db=b.db;sample=b.sample;descargas=b.descargas;gymSearch=b.gymSearch||null;acct=b.account||null;estadoDb('Conectando');render();subs()},
   stop:function(){reset();db=null;sample=null;descargas=null;acct=null;var v=document.getElementById('view');v.replaceChildren();var n=document.getElementById('nav');n.replaceChildren()},

@@ -22,7 +22,7 @@ html,body{height:auto}
 body{margin:0;font-family:var(--font);font-size:16px;line-height:1.5;color:var(--fg);
   background:radial-gradient(900px 420px at 80% 0%,rgba(255,106,0,.16),transparent 60%),linear-gradient(180deg,var(--bg2),var(--bg) 55%,#050A15) fixed;background-color:var(--bg);
   background-repeat:no-repeat;min-height:100dvh;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;
-  padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px));padding-block:24px 120px}
+  padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px));padding-block:24px calc(132px + env(safe-area-inset-bottom,0px))}
 .wrap{max-width:520px;margin:0 auto;display:flex;flex-direction:column;gap:28px}
 h1,h2,h3,p{margin:0}
 h1{font-family:var(--display);font-size:34px;font-weight:800;line-height:1;letter-spacing:.005em}
@@ -262,3 +262,11 @@ input:disabled,select:disabled,textarea:disabled{opacity:1;color:var(--fg);backg
 .rec-pill{align-self:flex-start;white-space:normal}
 .reg{flex-wrap:wrap;gap:8px}
 .resultados{border-bottom:1px solid var(--line);padding-bottom:12px}
+/* avisos de error: se cierran y ofrecen reintentar */
+.aviso-err{color:#FFE2B8}
+.aviso-err .row button{min-height:40px}
+.msg.fallo{border-style:dashed;opacity:.85}
+/* nivel de gym recomendado */
+.niv-rec{color:var(--ok);font-weight:600}
+.niv .rec{border-left:3px solid var(--ok);padding-left:8px}
+.niv .no-rec{opacity:.6}

@@ -73,7 +73,7 @@ test('Conservador / Normal / Exigente cambian la reducción', () => {
 test('meta lograda dentro de un plan de medio maratón: se inserta la recuperación y la fase se retoma', () => {
   const medio = { nombre: 'Medio Monterrey', tipo: 'calle', dist: '21k', fecha: '2027-03-14', prio: 'A' };
   const diezK = lograda({ nombre: '10K Reyes', tipo: 'calle', dist: '10k', fecha: '2027-01-17' }, '2027-01-17', { prevKm: 10 });
-  const pl = M.plan(medio, { max: '10k' }, 0);
+  const pl = M.plan(medio, { max: '10k', larga: 10 }, 0);
   const p = { metas: [medio, diezK] };
   const rec = R.semanaAjustada(pl, '2027-01-18', p, 0); // semana 9 del plan: se usa para recuperar
   assert.equal(rec.recuperacion, true);
@@ -88,5 +88,5 @@ test('meta lograda dentro de un plan de medio maratón: se inserta la recuperaci
   assert.equal(R.semanaAjustada(pl, '2027-01-18', enDescarga, 0).retoma, undefined);
   // la afinación sigue pegada a la fecha de la meta
   assert.equal(R.semanaAjustada(pl, '2027-03-08', p, 0).fase, 'afinacion');
-  assert.match(M.textoFase(p.metas, { max: '10k' }, '2027-01-25', '2027-01-25', 0, { semana: (a, f) => R.semanaAjustada(a, f, p, 0) }), /retoma los objetivos de la semana/);
+  assert.match(M.textoFase(p.metas, { max: '10k', larga: 10 }, '2027-01-25', '2027-01-25', 0, { semana: (a, f) => R.semanaAjustada(a, f, p, 0) }), /retoma los objetivos de la semana/);
 });

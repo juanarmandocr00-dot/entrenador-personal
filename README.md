@@ -25,7 +25,7 @@ App personal de entrenamiento con IA. Una sola persona la usa, con login, verifi
 - **Tokens:** el token de acceso dura 1 hora y se renueva con un token de refresco que rota en cada uso. Cerrar sesión lo invalida; hay opción de cerrarla en todos los dispositivos.
 - **Dos pasos obligatorios (TOTP):** la base de datos rechaza cualquier token que no sea `aal2`. Sin el código de 6 dígitos no se lee ni se escribe nada.
 - **Datos:** RLS con `force row level security`. Cada fila lleva tu `user_id`; el acceso anónimo está revocado. Hay límite de tamaño y de filas.
-- **Coach:** la función valida el token contra Supabase, exige `aal2`, acepta solo tu sitio como origen, limita el tamaño de la entrada y las consultas por día (40 por defecto) y puede restringirse a tu usuario (`OWNER_USER_ID`).
+- **Coach:** la función valida el token contra Supabase, exige `aal2`, acepta solo tu sitio como origen, limita el tamaño de la entrada y las consultas por día (40 por defecto) y puede restringirse a ciertos usuarios (`OWNER_USER_ID`: uno o varios UUID separados por comas, por ejemplo tu cuenta y una de prueba). Si una cuenta no está en la lista, la app dice exactamente eso.
 - **Navegador:** CSP que solo permite scripts propios (la librería de Supabase va incluida en `public/vendor/`), sin estilos ni scripts en línea, sin iframes, HSTS, sin referrer.
 - **Inactividad:** cierra la sesión tras 120 minutos sin usarla (`IDLE_MINUTES` en `config.js`).
 
@@ -98,3 +98,9 @@ Estas reglas viven en `public/metas.js` y se validan en la app, no solo en el pr
 ```
 node --test
 ```
+
+## Seguridad del plan
+
+- La salida larga sube como máximo 10% por semana (pasos de medio km); la semana después de una descarga tampoco salta.
+- Si empiezas desde abajo, el plan se alarga lo necesario. Nunca empieza antes del día en que agregaste la meta (`desde`): si no alcanza el tiempo, llega más bajo y lo avisa.
+- **Salud y lesiones** (Perfil): el coach la recibe siempre; con una lesión activa o en regreso, el gym recomienda Básica y el calentamiento evita saltos.

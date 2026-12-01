@@ -252,7 +252,10 @@
         }, 130000);
       }).then(function (res) {
         if (res.status === 429) throw { code: 'rate_limited' };
-        if (res.status === 401 || res.status === 403) throw { code: 'not_granted' };
+        if (res.status === 401) throw { code: 'not_granted' };
+        if (res.status === 403) return res.json().catch(function () { return {}; }).then(function (j) {
+          throw { code: j && j.error === 'owner' ? 'no_autorizado' : j && j.error === 'mfa' ? 'mfa' : j && j.error === 'origin' ? 'origen' : 'not_granted' };
+        });
         if (!res.ok) throw { code: 'unavailable' };
         return res.json();
       }).then(function (j) { return String(j.text || ''); });

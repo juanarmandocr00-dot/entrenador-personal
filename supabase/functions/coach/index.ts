@@ -6,7 +6,8 @@ const ORIGIN = Deno.env.get("ALLOWED_ORIGIN") ?? "";            // https://tu-si
 const API_KEY = Deno.env.get("ANTHROPIC_API_KEY") ?? "";
 const MODEL = Deno.env.get("COACH_MODEL") ?? "claude-sonnet-5-5";
 const DAILY = Number(Deno.env.get("COACH_DAILY_LIMIT") ?? "40");
-const OWNER = Deno.env.get("OWNER_USER_ID") ?? "";             // opcional: solo este usuario puede usar el coach
+// opcional: solo estos usuarios pueden usar el coach (uno o varios UUID separados por comas)
+const OWNERS = (Deno.env.get("OWNER_USER_ID") ?? "").split(",").map((x) => x.trim()).filter(Boolean);
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 
@@ -56,7 +57,7 @@ Deno.serve(async (req) => {
   const user = data?.user;
   if (error || !user) return reply(401, { error: "auth" }, origin);
   if (aalOf(token) !== "aal2") return reply(403, { error: "mfa" }, origin);
-  if (OWNER && user.id !== OWNER) return reply(403, { error: "owner" }, origin);
+  if (OWNERS.length && !OWNERS.includes(user.id)) return reply(403, { error: "owner" }, origin);
 
   // 2. Entrada acotada.
   if (Number(req.headers.get("content-length") ?? "0") > 100_000) return reply(413, { error: "size" }, origin);
